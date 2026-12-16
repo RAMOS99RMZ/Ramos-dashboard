@@ -483,6 +483,7 @@ var _refreshTimer = null;
 //  ورقة الصفقات اسمها: Trades
 //  شرط القراءة: Share ← General access ← «Anyone with the link» ← Viewer
 //  لتغيير الشيت: بدّل المصفوفة _SID_PARTS (معرّف الشيت مُرمَّز Base64 ومقسوم)
+//  v111: يُفضَّل أن تشير إلى «الشيت العام» الذي ينشئه PUBLIC_SETUP_V111 في البوت (بلا SL/TP للصفقات المفتوحة ولا منطق داخلي) وأن يبقى الشيت الأصلي خاصاً
 // ════════════════════════════════════════════════════════════════
 var SHEET_TAB = 'Trades';
 var _SID_PARTS = ["MV8xZkJj", "SllyZmRF", "TUdhRW5U", "WjdwMjNH", "MDdVcFlZ", "TnA0bTZi", "cUtJZVpR", "LXc="];
@@ -604,6 +605,7 @@ function parseTs(s) {
   var d = Date.parse(s);
   return isNaN(d) ? NaN : d;
 }
+function esc(x) { return String(x === undefined || x === null ? '' : x).replace(/[&<>"']/g, function(c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 function num(x) { var v = parseFloat(String(x === undefined || x === null ? '' : x).replace(/,/g, '')); return isNaN(v) ? 0 : v; }
 
 // ════════════════════════════════════════════════════════════════
@@ -629,7 +631,10 @@ function mapSheetRows(rows) {
       tp1: num(r[7]), tp2: num(r[8]), tp3: num(r[13]), atr: num(r[10]),
       result: String(r[9] || '').trim().toUpperCase(),
       type: String(r[12] || 'Scalp').trim() || 'Scalp',
-      session: String(r[14] || '').trim()
+      session: String(r[14] || '').trim(),
+      exitReason: String(r[24] || '').trim(),                       // v111: سبب الخروج
+      hasNet: (r[25] !== undefined && r[25] !== null && String(r[25]).trim() !== '' && isFinite(parseFloat(r[25]))),
+      netPct: parseFloat(r[25])                                     // v111: الصافي الفعلي % بعد الرسوم
     });
   }
   return trades;
@@ -641,8 +646,11 @@ function mapSheetRows(rows) {
 // ════════════════════════════════════════════════════════════════
 function normResult(t) {
   var r = t.result;
+  // v111: الصفوف الجديدة/المرحَّلة تحمل سبب خروج ونتيجة صحيحة — لا نعدّل شيئاً
+  if (t.exitReason) return r;
+  // صفوف قديمة غير مرحَّلة: LOSS بوقف متحرك فوق الدخول بدقة (أي بلغ TP1 أولاً) = ربح؛ والوقف = الدخول تماماً (Time Stop القديم) ليس ربحاً
   if (r === 'LOSS' && t.entry > 0 && t.sl > 0) {
-    var beyond = (t.direction === 'LONG' && t.sl >= t.entry) || (t.direction === 'SHORT' && t.sl <= t.entry);
+    var beyond = (t.direction === 'LONG' && t.sl > t.entry * 1.0000001) || (t.direction === 'SHORT' && t.sl < t.entry * 0.9999999);
     if (beyond) return 'WIN_TP1';
   }
   return r;
@@ -654,6 +662,7 @@ function tradeResult(res) {
 // الحركة السعرية الصافية لصالح الصفقة (كنسبة من الدخول)
 function tradeMove(t, res) {
   var e = t.entry; if (!(e > 0)) return 0;
+  if (t.hasNet && !tradeResult(res).isOpen) return t.netPct / 100 + ROUND_TRIP_FEE; // v111: صافٍ فعلي بعد الرسوم
   var dir = t.direction === 'LONG' ? 1 : -1, r = tradeResult(res);
   if (r.isWin) {
     // WIN_TP1/WIN_TP2 تُغلَق عند ضرب الوقف المتحرك: الخروج الفعلي = مستوى الوقف (عمود SL) إن كان
@@ -719,7 +728,7 @@ function parseTradesData(trades) {
   if (history.length > 60) history = history.slice(-60);
 
   return {
-    current: Math.max(Math.round(totalUSD), 0), totalUSDraw: totalUSD,
+    current: Math.round(totalUSD), totalUSDraw: totalUSD,
     wins: wins, losses: losses, winRate: closed ? Math.round(wins / closed * 100) : 0,
     scalpWR: (scalpW + scalpL) ? Math.round(scalpW / (scalpW + scalpL) * 100) : null,
     swingWR: (swingW + swingL) ? Math.round(swingW / (swingW + swingL) * 100) : null,
@@ -748,7 +757,7 @@ function buildSessions(list) {
     var verdict = good ? '✅ الأفضل' : bad ? '⛔ تجنّب' : '➖ عادية';
     return '<div class="lbrow">' +
       '<div class="lbrank' + (i === 0 ? ' top' : '') + '">' + (i + 1) + '</div>' +
-      '<div class="lbname"><div class="lbsym">' + s.name + '</div>' +
+      '<div class="lbname"><div class="lbsym">' + esc(s.name) + '</div>' +
       '<div class="lbstat">' + s.W + ' فوز / ' + s.L + ' خسارة · ' + verdict + '</div></div>' +
       '<div class="lbpnl"><div class="lbpct ' + (bad ? 'neg' : cls) + '">' + s.wr + '%</div>' +
       '<div class="lbbar"><div class="lbbfill ' + (bad ? 'neg' : 'pos') + '" style="width:' + s.wr + '%"></div></div></div>' +
@@ -897,7 +906,7 @@ function renderPerfPeriod(stats) {
         '<div class="perf-trade-row">'+
           '<div class="perf-trade-rank">'+(medals[i]||i+1)+'</div>'+
           '<div>'+
-            '<div class="perf-trade-sym">'+t.asset+'</div>'+
+            '<div class="perf-trade-sym">'+esc(t.asset)+'</div>'+
             '<div class="perf-trade-dir">'+dirLbl+' · '+typeLbl+'</div>'+
           '</div>'+
           '<div style="text-align:left">'+
@@ -963,7 +972,7 @@ function buildLB(data) {
     return '<div class="lbrow">'+
       '<div class="lbrank'+(i===0?' top':'')+'">'+( i+1)+'</div>'+
       '<div class="lbcoin">'+(EMOJ[a.sym]||'💱')+'</div>'+
-      '<div class="lbname"><div class="lbsym">'+a.sym+'</div>'+
+      '<div class="lbname"><div class="lbsym">'+esc(a.sym)+'</div>'+
       '<div class="lbstat">'+a.wins+' فوز / '+a.losses+' خسارة · '+wr+'%</div></div>'+
       '<div class="lbpnl"><div class="lbpct '+(pos?'pos':'neg')+'">'+(pos?'+':'')+' $'+fmt(Math.abs(a.pnl))+'</div>'+
       '<div class="lbbar"><div class="lbbfill '+(pos?'pos':'neg')+'" style="width:'+bw+'%"></div></div></div>'+
@@ -994,10 +1003,10 @@ function buildTrades(trades) {
       rLabel = lvl ? '✅ '+t.res : '✅ ربح';
       rClass='bw';
     } else { rLabel='❌ خسارة'; rClass='bls'; }
-    var typeShort=(t.type||'').indexOf('Swing')!==-1?'Swing':'Scalp';
+    var typeShort=(t.type||'').indexOf('Swing')!==-1?'Swing':((t.type||'').indexOf('Quick')!==-1?'QS ⚡':'Scalp');
     return '<div class="trow">'+
-      '<div><div class="tasset">'+(t.asset||'—')+'</div>'+
-      '<div class="ttime">'+(t.time||'—')+'</div></div>'+
+      '<div><div class="tasset">'+esc(t.asset||'—')+'</div>'+
+      '<div class="ttime">'+esc(t.time||'—')+'</div></div>'+
       '<span class="badge '+tClass+'">'+typeShort+'</span>'+
       '<span class="badge '+(isLong?'bl':'bs')+'">'+(isLong?'▲ LONG':'▼ SHORT')+'</span>'+
       '<span class="badge '+rClass+'">'+rLabel+'</span>'+
