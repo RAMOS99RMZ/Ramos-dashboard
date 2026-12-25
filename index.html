@@ -2,6 +2,8 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https:; connect-src https://docs.google.com https://*.googleusercontent.com https://www.okx.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Ramos Ai 360</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cairo:wght@400;600;700;900&family=IBM+Plex+Mono:wght@400;600&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
@@ -136,6 +138,11 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   font-family:var(--mono);font-size:9px;color:var(--dim);
   margin-top:2px;letter-spacing:1px;
 }
+.perf-chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px 0;}
+.perf-months{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;margin-bottom:14px;}
+.perf-chip{flex:0 0 auto;border:1px solid rgba(201,168,76,0.28);background:transparent;color:#bbb;border-radius:999px;padding:7px 14px;font-family:inherit;font-size:12px;cursor:pointer;}
+.perf-chip.active{background:#FF9800;border-color:#FF9800;color:#111;font-weight:700;}
+.perf-chip:disabled{opacity:.3;cursor:default;}
 .perf-toggle{
   display:flex;align-items:center;gap:5px;
   background:rgba(201,168,76,0.08);
@@ -324,7 +331,7 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
           <div class="sig-details" id="sig-details"></div>
         </div>
       </div>
-      <a class="sig-x" href="#" id="sig-x-link" target="_blank">𝕏 تابعني</a>
+      <a class="sig-x" href="#" id="sig-x-link" target="_blank" rel="noopener noreferrer">𝕏 تابعني</a>
     </div>
   </div>
 
@@ -337,11 +344,6 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
     <div class="ptrack"><div class="pfill" id="pfill" style="width:0%"></div></div>
     <div class="plabels"><span>$0</span><span>$250K</span><span>$500K</span><span>$750K</span><span>$1M</span></div>
     <div class="ppct" id="ppct">0.00%</div>
-    <div class="lupd">
-      <div class="udot"></div>
-      <span id="ds-indicator" class="ds-badge">SHEETS</span>
-      آخر تحديث: <span id="lupd-time">جاري التحميل...</span>
-    </div>
   </div>
 
   <!-- Stats Grid -->
@@ -397,10 +399,9 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
           <div class="perf-dates" id="perf-dates">جاري الحساب...</div>
         </div>
       </div>
-      <button class="perf-toggle" id="perf-toggle" onclick="togglePerfPeriod()">
-        <span id="perf-toggle-txt">📊 الشهر</span>
-      </button>
     </div>
+    <div class="perf-chips" id="perf-chips"></div>
+    <div class="perf-chips perf-months" id="perf-months"></div>
 
     <div class="perf-stats-row">
       <div class="perf-stat">
@@ -455,14 +456,14 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
     <div id="trades"><div class="loading"><div class="spin"></div><br>جاري التحميل...</div></div>
     <div class="lock-banner" id="lock-banner">
       <p>🔒 الإشارات الكاملة حصرياً — اشترك الآن</p>
-      <a class="lock-btn" href="#" id="x-cta" target="_blank">𝕏 تابع @ramos99rmz على X</a>
+      <a class="lock-btn" href="#" id="x-cta" target="_blank" rel="noopener noreferrer">𝕏 تابع @ramos99rmz على X</a>
     </div>
   </div>
 
   <div class="foot">Ramos Ai 360 &nbsp;·&nbsp; <span>15 AI Experts</span> &nbsp;·&nbsp; v110</div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
 <script>
 // ════════════════════════════════════════════════════════════════
 //  CONFIG
@@ -706,8 +707,9 @@ function parseTradesData(trades) {
       if (ro.isWin) a.wins++; else a.losses++;
       a.pnl += pnl;
       if (t.session) {
-        var s = sessMap[t.session] || (sessMap[t.session] = { name: t.session, W: 0, L: 0 });
+        var s = sessMap[t.session] || (sessMap[t.session] = { name: t.session, W: 0, L: 0, sum: 0, sum2: 0 });
         if (ro.isWin) s.W++; else s.L++;
+        s.sum += pct; s.sum2 += pct * pct;
       }
     } else { open++; }
     all.push({ time: fmtTime(t.ts), asset: t.symbol, dir: t.direction, type: t.type, res: res, pnl: pnl, pct: pct,
@@ -723,7 +725,9 @@ function parseTradesData(trades) {
   var byTsDesc = all.slice().sort(function(a, b) { return b.ts - a.ts; });
   var sessionStats = Object.keys(sessMap).map(function(k) {
     var s = sessMap[k], n = s.W + s.L;
-    return { name: s.name, W: s.W, L: s.L, n: n, wr: n ? Math.round(s.W / n * 100) : 0 };
+    var avg = n ? s.sum / n : 0, sd = n ? Math.sqrt(Math.max(0, s.sum2 / n - avg * avg)) : 0;
+    var tStat = sd > 0 ? avg / (sd / Math.sqrt(n)) : 0;
+    return { name: s.name, W: s.W, L: s.L, n: n, wr: n ? Math.round(s.W / n * 100) : 0, avg: avg, t: tStat };
   });
   if (history.length > 60) history = history.slice(-60);
 
@@ -742,7 +746,7 @@ function parseTradesData(trades) {
   };
 }
 function fmtTime(ts) {
-  try { return new Date(ts).toLocaleString('ar-SA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+  try { return new Date(ts).toLocaleString('ar-SA-u-ca-gregory', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
   catch (e) { return '--:--'; }
 }
 
@@ -750,17 +754,19 @@ function buildSessions(list) {
   var box = el('sess-list');
   if (!box) return;
   if (!list || !list.length) { box.innerHTML = '<div class="perf-empty">لا توجد بيانات جلسات بعد</div>'; return; }
-  list = list.slice().sort(function(a, b) { return b.wr - a.wr; });
+  list = list.slice().sort(function(a, b) { return b.avg - a.avg; });
+  var mx = list.reduce(function(m, x) { return Math.max(m, Math.abs(x.avg)); }, 0.05);
   box.innerHTML = list.map(function(s, i) {
-    var good = s.n >= 30 && s.wr >= 60, bad = s.n >= 30 && s.wr < 48;
-    var cls = good ? 'pos' : bad ? 'neg' : 'pos';
+    // نفس حكم البوت: عينة كافية + دلالة إحصائية على الربح الصافي
+    var good = s.n >= 30 && s.t >= 1.65 && s.avg > 0.05, bad = s.n >= 40 && s.t <= -1.65 && s.avg < -0.03;
     var verdict = good ? '✅ الأفضل' : bad ? '⛔ تجنّب' : '➖ عادية';
+    var tone = s.avg >= 0 ? 'pos' : 'neg';
     return '<div class="lbrow">' +
       '<div class="lbrank' + (i === 0 ? ' top' : '') + '">' + (i + 1) + '</div>' +
       '<div class="lbname"><div class="lbsym">' + esc(s.name) + '</div>' +
       '<div class="lbstat">' + s.W + ' فوز / ' + s.L + ' خسارة · ' + verdict + '</div></div>' +
-      '<div class="lbpnl"><div class="lbpct ' + (bad ? 'neg' : cls) + '">' + s.wr + '%</div>' +
-      '<div class="lbbar"><div class="lbbfill ' + (bad ? 'neg' : 'pos') + '" style="width:' + s.wr + '%"></div></div></div>' +
+      '<div class="lbpnl"><div class="lbpct ' + tone + '">' + (s.avg >= 0 ? '+' : '') + s.avg.toFixed(2) + '%</div>' +
+      '<div class="lbbar"><div class="lbbfill ' + tone + '" style="width:' + Math.round(Math.min(100, Math.abs(s.avg) / mx * 100)) + '%"></div></div></div>' +
       '</div>';
   }).join('');
 }
@@ -780,8 +786,7 @@ function render(s) {
   el('cur-pnl').textContent    = (cur < 0 ? '-' : '') + '$' + fmt(Math.abs(cur));
   el('rem-amt').textContent    = '$' + fmt(rem);
   el('ppct').textContent       = pct.toFixed(2) + '%';
-  el('lupd-time').textContent  = new Date().toLocaleTimeString('ar-SA');
-  setTimeout(function(){ el('pfill').style.width = pct + '%'; }, 300);
+    setTimeout(function(){ el('pfill').style.width = pct + '%'; }, 300);
 
   // Stats
   var wr = s.winRate || 0;
@@ -836,37 +841,71 @@ function renderSignalBanner(signals) {
 // ════════════════════════════════════════════════════════════════
 //  WEEKLY / MONTHLY PERFORMANCE
 // ════════════════════════════════════════════════════════════════
-function togglePerfPeriod() {
-  _perfMode = _perfMode === 'week' ? 'month' : 'week';
-  var btn = el('perf-toggle');
-  btn.classList.toggle('active', _perfMode === 'month');
-  el('perf-toggle-txt').textContent = _perfMode === 'week' ? '📊 الشهر' : '📅 الأسبوع';
+var PERF_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+var AR_GREG = 'ar-SA-u-ca-gregory';
+function setPerfPeriod(mode) {
+  _perfMode = mode;
   if (_lastStats) renderPerfPeriod(_lastStats);
+}
+function perfYearList(trades) {
+  var y = {}; y[new Date().getFullYear()] = 1;
+  (trades || []).forEach(function(t) { if (t.ts > 0) y[new Date(t.ts).getFullYear()] = 1; });
+  return Object.keys(y).map(Number).sort();
+}
+var _perfYear = new Date().getFullYear();
+function setPerfYear(y) { _perfYear = y; _perfMode = 'm' + (y === new Date().getFullYear() ? new Date().getMonth() : 11); if (_lastStats) renderPerfPeriod(_lastStats); }
+function buildPerfChips(trades) {
+  var box = el('perf-chips'), months = el('perf-months'), now = new Date();
+  if (!box || !months) return;
+  var base = [['today', '📌 اليوم'], ['week', '📅 الأسبوع'], ['month', '📊 الشهر']];
+  var html = base.map(function(x) { return '<button class="perf-chip' + (_perfMode === x[0] ? ' active' : '') + '" data-mode="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+  var years = perfYearList(trades);
+  if (years.length > 1) html += years.map(function(y) { return '<button class="perf-chip' + (y === _perfYear ? ' active' : '') + '" data-year="' + y + '">' + y + '</button>'; }).join('');
+  box.innerHTML = html;
+  months.innerHTML = PERF_MONTHS.map(function(name, i) {
+    var start = new Date(_perfYear, i, 1).getTime();
+    var future = start > now.getTime();
+    return '<button class="perf-chip' + (_perfMode === 'm' + i ? ' active' : '') + '" data-mode="m' + i + '"' + (future ? ' disabled' : '') + '>' + name + '</button>';
+  }).join('');
+  [box, months].forEach(function(c) {
+    Array.prototype.forEach.call(c.querySelectorAll ? c.querySelectorAll('button') : [], function(btn) {
+      btn.onclick = function() {
+        if (btn.getAttribute('data-year')) setPerfYear(parseInt(btn.getAttribute('data-year'), 10));
+        else setPerfPeriod(btn.getAttribute('data-mode'));
+      };
+    });
+  });
+}
+// حدود الفترة [من، إلى) بتوقيت المتصفح
+function perfRange(mode, now) {
+  var from, to = null, label, dates;
+  var fmtD = function(d) { return d.toLocaleDateString(AR_GREG, { day: 'numeric', month: 'short' }); };
+  if (mode === 'today') {
+    from = new Date(now.getFullYear(), now.getMonth(), now.getDate()); label = 'أداء اليوم';
+    dates = now.toLocaleDateString(AR_GREG, { weekday: 'long', day: 'numeric', month: 'long' });
+  } else if (mode === 'week') {
+    var off = now.getDay() === 0 ? 6 : now.getDay() - 1;
+    from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - off); label = 'أداء الأسبوع';
+    dates = fmtD(from) + ' — ' + fmtD(now);
+  } else if (mode === 'month') {
+    from = new Date(now.getFullYear(), now.getMonth(), 1); label = 'الأداء الشهري';
+    dates = now.toLocaleDateString(AR_GREG, { month: 'long', year: 'numeric' });
+  } else {
+    var mi = parseInt(mode.slice(1), 10);
+    from = new Date(_perfYear, mi, 1); to = new Date(_perfYear, mi + 1, 1);
+    label = 'أداء ' + PERF_MONTHS[mi]; dates = PERF_MONTHS[mi] + ' ' + _perfYear;
+  }
+  return { from: from.getTime(), to: to ? to.getTime() : Infinity, label: label, dates: dates };
 }
 
 function renderPerfPeriod(stats) {
   var now     = new Date();
   var trades  = (stats.allTrades || []);
-  var filtered, dateLabel;
-
-  if (_perfMode === 'week') {
-    // الأسبوع الحالي (من الاثنين)
-    var dayOfWeek = now.getDay(); // 0=Sun
-    var mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    var weekStart = new Date(now);
-    weekStart.setDate(now.getDate() - mondayOffset);
-    weekStart.setHours(0,0,0,0);
-    filtered = trades.filter(function(t){ return t.ts >= weekStart.getTime(); });
-    el('perf-period-label').textContent = 'أداء الأسبوع';
-    dateLabel = weekStart.toLocaleDateString('ar-SA',{day:'numeric',month:'short'})
-      + ' — ' + now.toLocaleDateString('ar-SA',{day:'numeric',month:'short'});
-  } else {
-    // الشهر الحالي
-    var monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    filtered = trades.filter(function(t){ return t.ts >= monthStart.getTime(); });
-    el('perf-period-label').textContent = 'الأداء الشهري';
-    dateLabel = now.toLocaleDateString('ar-SA',{month:'long',year:'numeric'});
-  }
+  buildPerfChips(trades);
+  var rg = perfRange(_perfMode, now);
+  var filtered = trades.filter(function(t) { return t.ts >= rg.from && t.ts < rg.to; });
+  el('perf-period-label').textContent = rg.label;
+  var dateLabel = rg.dates;
 
   el('perf-dates').textContent = dateLabel;
 
@@ -923,6 +962,7 @@ function renderPerfPeriod(stats) {
 //  CHART
 // ════════════════════════════════════════════════════════════════
 function buildChart(hist) {
+  if (typeof Chart === 'undefined') return;   // v112: لو تعذّر تحميل المكتبة لا تتعطّل بقية الصفحة
   el('chart-load').style.display = 'none';
   el('chart-wrap').style.display = 'block';
   var canvas = el('perf-chart');
@@ -995,12 +1035,12 @@ function buildTrades(trades) {
     var r = tradeResult(t.res||'');
     var isWin=r.isWin, isOpen=r.isOpen;
     var tClass=(t.type||'').indexOf('Swing')!==-1?'bsw':'bsc';
-    // نوع النتيجة بالتفصيل (TP1..TP7 إذا كان موجوداً)
+    // نوع النتيجة بالتفصيل (TP1..TP8 إذا كان موجوداً)
     var rLabel, rClass;
     if (isOpen) { rLabel='⏳ نشطة'; rClass='bo'; }
     else if (isWin) {
       var lvl = t.res.match(/TP(\d)/);
-      rLabel = lvl ? '✅ '+t.res : '✅ ربح';
+      rLabel = lvl ? '✅ '+esc(t.res) : '✅ ربح';
       rClass='bw';
     } else { rLabel='❌ خسارة'; rClass='bls'; }
     var typeShort=(t.type||'').indexOf('Swing')!==-1?'Swing':((t.type||'').indexOf('Quick')!==-1?'QS ⚡':'Scalp');
