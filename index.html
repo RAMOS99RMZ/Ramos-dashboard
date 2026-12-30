@@ -1043,7 +1043,7 @@ function buildTrades(trades) {
       rLabel = lvl ? '✅ '+esc(t.res) : '✅ ربح';
       rClass='bw';
     } else { rLabel='❌ خسارة'; rClass='bls'; }
-    var typeShort=(t.type||'').indexOf('Swing')!==-1?'Swing':((t.type||'').indexOf('Quick')!==-1?'QS ⚡':'Scalp');
+    var typeShort=(t.type||'').indexOf('Swing')!==-1?'Swing':((t.type||'').indexOf('Delta')!==-1?'Delta 🔥':(t.type||'').indexOf('Quick')!==-1?'QS ⚡':'Scalp');
     return '<div class="trow">'+
       '<div><div class="tasset">'+esc(t.asset||'—')+'</div>'+
       '<div class="ttime">'+esc(t.time||'—')+'</div></div>'+
